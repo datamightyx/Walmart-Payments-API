@@ -145,8 +145,9 @@ def _row_template() -> list[dict]:
     add("blank4", "", "blank")
     add("ad_spend", "Advertising (Spend)", "line")
     add("blank5", "", "blank")
-    add("profit", "Profit", "total")
     add("tacos", "TACOS %", "percent")
+    add("blank6", "", "blank")
+    add("profit", "Profit", "total")
 
     return template
 
@@ -202,8 +203,14 @@ def _ensure_statement_worksheet(
     except gspread.exceptions.WorksheetNotFound:
         return spreadsheet.add_worksheet(
             title=STATEMENT_SHEET_TITLE, rows=len(template) + 1, cols=2)
-    if worksheet.row_count < len(template) + 1:
-        worksheet.add_rows(len(template) + 1 - worksheet.row_count)
+    needed_rows = len(template) + 1
+    if worksheet.row_count < needed_rows:
+        worksheet.add_rows(needed_rows - worksheet.row_count)
+    elif worksheet.row_count > needed_rows:
+        # Хвіст від старішої (довшої) версії шаблону: підписи й значення там
+        # ніхто не перезаписує, і вони виглядають як "з'їхалі" рядки. Видаляємо
+        # рядки цілком — разом зі старим форматуванням, а не лише значення.
+        worksheet.delete_rows(needed_rows + 1, worksheet.row_count)
     return worksheet
 
 
