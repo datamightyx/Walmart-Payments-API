@@ -159,12 +159,24 @@ if result:
             # Ключ по періоду: інший звіт/період не повинен показувати чуже
             # раніше введене значення.
             ad_spend_key = f"ad_spend_{report.period_start}_{report.period_end}"
+            # Реклама, яку Walmart уже утримав з цієї виплати (рядки
+            # "Walmart Product Advertising" у recon-звіті з API).
+            walmart_ad = round(-build_summary(report)["advertising"], 2)
             if ad_spend_key not in st.session_state:
-                existing_extra = cogs_store.get_period_extra(
-                    conn, report.period_start, report.period_end
-                )
-                st.session_state[ad_spend_key] = (
-                    float(existing_extra["ad_spend"]) if existing_extra else 0.0
+                if walmart_ad > 0:
+                    st.session_state[ad_spend_key] = walmart_ad
+                else:
+                    existing_extra = cogs_store.get_period_extra(
+                        conn, report.period_start, report.period_end
+                    )
+                    st.session_state[ad_spend_key] = (
+                        float(existing_extra["ad_spend"]) if existing_extra else 0.0
+                    )
+            if walmart_ad > 0:
+                st.info(
+                    f"У виплаті є Walmart product advertising: "
+                    f"{format_money(walmart_ad)} — підставлено в Advertising "
+                    f"(Spend). Profit її вдруге не віднімає."
                 )
 
             # st.caption(

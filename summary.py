@@ -61,17 +61,36 @@ SERVICE_FEE_SECTIONS = ["Adjustment", "Service Fee", "Unknown"]
 # Рядки шапки, яких у recon-файлі немає взагалі (лише в UI).
 HEADER_LINES = ["Opening balance", "Reserves", "Holds"]
 
+# Реклама, яку Walmart утримує з виплати. У CSV це "Service Fee" /
+# "Fee/Reimbursement", і без окремої обробки вона потрапляла б у "Walmart
+# fulfillment services". Seller Center показує її окремо: "Other activities ->
+# Walmart product advertising". Розпізнаємо по Transaction Description.
+ADVERTISING_DESCRIPTIONS = {"walmart product advertising"}
+ADVERTISING_LABEL = "Walmart product advertising"
+
+
+def is_advertising_row(row: dict) -> bool:
+    description = (row.get("Transaction Description") or "").strip().lower()
+    return description in ADVERTISING_DESCRIPTIONS
+
 
 def build_summary(report: ReconReport) -> dict:
     """Повертає розбивку сум по типах транзакцій і типах сум."""
     by_type: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
     counts: dict[str, int] = defaultdict(int)
+    # Сума реклами (від'ємна, як в CSV). Входить і в by_type як звичайний
+    # Service Fee — computed_total від цього не змінюється; build_statement
+    # лише переносить її з WFS в окрему секцію.
+    advertising = 0.0
 
     for row in report.rows:
         txn_type = (row.get("Transaction Type") or "Unknown").strip() or "Unknown"
         amount_type = (row.get("Amount Type") or "").strip() or "(no amount type)"
-        by_type[txn_type][amount_type] += parse_amount(row.get("Amount", ""))
+        amount = parse_amount(row.get("Amount", ""))
+        by_type[txn_type][amount_type] += amount
         counts[txn_type] += 1
+        if is_advertising_row(row):
+            advertising += amount
 
     sections = {
         txn_type: dict(sorted(amounts.items()))
@@ -92,6 +111,7 @@ def build_summary(report: ReconReport) -> dict:
         "sections": sections,
         "section_totals": section_totals,
         "computed_total": sum(section_totals.values()),
+        "advertising": advertising,
     }
 
 
@@ -140,9 +160,11 @@ def build_statement(summary: dict, trailer: dict | None = None) -> dict:
         sections.get("Refund", {}), REFUND_LINES
     )
 
+    # Реклама лежить у Service Fee, але в UI це окрема секція — виносимо з WFS.
+    advertising = summary.get("advertising", 0.0)
     service_total = sum(
         summary["section_totals"].get(name, 0.0) for name in SERVICE_FEE_SECTIONS
-    )
+    ) - advertising
 
     # Секції, які не потрапили ні в Sales/Refunds, ні в Service fees.
     accounted = {"Sale", "Refund", *SERVICE_FEE_SECTIONS}
@@ -180,6 +202,19 @@ def build_statement(summary: dict, trailer: dict | None = None) -> dict:
         + (
             [
                 {
+                    "title": "Other activities",
+                    "lines": [
+                        {"label": ADVERTISING_LABEL, "amount": advertising, "provided": True}
+                    ],
+                    "total": advertising,
+                }
+            ]
+            if advertising
+            else []
+        )
+        + (
+            [
+                {
                     "title": "Other",
                     "lines": [
                         {"label": name, "amount": total, "provided": True}
@@ -191,6 +226,9 @@ def build_statement(summary: dict, trailer: dict | None = None) -> dict:
             if other
             else []
         ),
+        # Рекламні витрати, вже утримані з виплати (додатне число). Потрібно,
+        # щоб Profit не віднімав цю рекламу вдруге через Advertising (Spend).
+        "advertising_in_payout": -advertising,
         "trailer": trailer,
     }
 

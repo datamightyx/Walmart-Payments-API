@@ -187,8 +187,13 @@ def _statement_values(statement: dict, units_sold: int | None = None) -> dict[st
     if trailer:
         values["total_cogs"] = _money(trailer["total_cogs"])
         values["ad_spend"] = _money(trailer["ad_spend"])
+        # Paid to you вже нетто від реклами, яку Walmart утримав з виплати.
+        # Тому до Profit повертаємо її і віднімаємо повний Advertising (Spend):
+        # якщо ad_spend == утриманій рекламі, Profit = Paid to you - COGS.
+        ad_in_payout = statement.get("advertising_in_payout", 0.0)
         values["profit"] = _money(
-            statement["total_payable"] - trailer["total_cogs"] - trailer["ad_spend"])
+            statement["total_payable"] + ad_in_payout
+            - trailer["total_cogs"] - trailer["ad_spend"])
         tacos_pct = trailer.get("tacos_pct")
         values["tacos"] = (tacos_pct / 100) if tacos_pct is not None else ""
 
